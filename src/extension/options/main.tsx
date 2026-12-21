@@ -17,23 +17,18 @@ import type { ExtensionRequest, ExtensionResponse } from '@shared/messages';
 import { sendRuntimeMessage } from '@shared/extension-runtime';
 import {
   DEFAULT_MINIMAX_BASE_URL,
-  DEFAULT_BAI_SERVICE_URL,
-  DEFAULT_BAI_SERVICE_MODEL,
   DEFAULT_MINIMAX_FAST_MODEL,
   DEFAULT_MINIMAX_MODEL,
   LANGUAGE_MODEL_PROVIDER_PRESETS,
   MINIMAX_FAST_MODEL_OPTIONS,
-  createDefaultBaiServiceSettings,
   createDefaultOpenAiCompatibleSettings,
   getLanguageModelProviderPreset,
   isOpenAiCompatibleProviderId,
-  type BaiServiceQuotaSnapshot,
   type LanguageModelProviderId,
   type MinimaxFastModel,
   type MinimaxThinkingMode,
   type OpenAiCompatibleProviderId,
   type PublicTextProviderSettings,
-  type TextModelAccessMode,
   type TextProviderSettings,
 } from '@shared/settings';
 import {
@@ -49,16 +44,11 @@ import { type UiLocaleMode } from '@shared/locale-settings';
 function Options(): JSX.Element {
   const { locale, settings: localeSettings, setMode: setLocaleMode, t } = useLocale();
   const [apiKey, setApiKey] = useState('');
-  const [textModelAccessMode, setTextModelAccessMode] = useState<TextModelAccessMode>('own-key');
   const [activeTextProvider, setActiveTextProvider] = useState<LanguageModelProviderId>('minimax');
   const [openAiProviderId, setOpenAiProviderId] = useState<OpenAiCompatibleProviderId>('deepseek');
   const [openAiApiKey, setOpenAiApiKey] = useState('');
   const [openAiBaseUrl, setOpenAiBaseUrl] = useState('');
   const [openAiModel, setOpenAiModel] = useState('');
-  const [baiInviteCode, setBaiInviteCode] = useState('');
-  const [hasSavedBaiInviteCode, setHasSavedBaiInviteCode] = useState(false);
-  const [baiQuota, setBaiQuota] = useState<BaiServiceQuotaSnapshot | null>(null);
-  const [baiQuotaStatus, setBaiQuotaStatus] = useState('');
   const [fastModel, setFastModel] = useState<MinimaxFastModel>(DEFAULT_MINIMAX_FAST_MODEL);
   const [thinkingMode, setThinkingMode] = useState<MinimaxThinkingMode>('disabled');
   const [webSearchEnabled, setWebSearchEnabled] = useState(false);
@@ -107,29 +97,18 @@ function Options(): JSX.Element {
 
     if (response.type === 'TEXT_PROVIDER_SETTINGS') {
       const provider = response.payload.activeTextProvider ?? 'minimax';
-      const accessMode = response.payload.textModelAccessMode;
       const openAi = response.payload.openAiCompatible ?? {
         ...createDefaultOpenAiCompatibleSettings('deepseek'),
         hasApiKey: false,
       };
-      const baiService = response.payload.baiService ?? {
-        ...createDefaultBaiServiceSettings(),
-        hasInviteCode: false,
-        hasAccessToken: false,
-      };
-      setTextModelAccessMode(accessMode);
       setActiveTextProvider(provider === 'bai-service' ? 'minimax' : provider);
       setOpenAiProviderId(openAi.providerId);
       setOpenAiBaseUrl(openAi.baseUrl);
       setOpenAiModel(openAi.model);
-      setHasSavedBaiInviteCode(baiService.hasInviteCode);
       setFastModel(response.payload.fastModel);
       setThinkingMode(response.payload.thinkingMode);
       setWebSearchEnabled(response.payload.webSearchEnabled);
       setStatus(createLoadedSettingsStatus(response.payload, t));
-      if (accessMode === 'bai-free' && (baiService.hasInviteCode || baiService.hasAccessToken)) {
-        void loadBaiServiceQuota();
-      }
     }
   }
 
@@ -142,30 +121,22 @@ function Options(): JSX.Element {
   }
 
   function createSettings(): TextProviderSettings {
-    const usingBaiFree = textModelAccessMode === 'bai-free';
-    const ownProvider = activeTextProvider === 'bai-service' ? 'minimax' : activeTextProvider;
-    const provider = usingBaiFree ? 'bai-service' : ownProvider;
+    const provider = activeTextProvider === 'bai-service' ? 'minimax' : activeTextProvider;
     return {
-      textModelAccessMode,
+      textModelAccessMode: 'own-key',
       apiKey: apiKey.trim(),
       baseUrl: DEFAULT_MINIMAX_BASE_URL,
       model: DEFAULT_MINIMAX_MODEL,
       fastModel,
       analysisMode: 'subtitle',
       thinkingMode,
-      webSearchEnabled: !usingBaiFree && provider === 'minimax' ? webSearchEnabled : false,
+      webSearchEnabled: provider === 'minimax' ? webSearchEnabled : false,
       activeTextProvider: provider,
       openAiCompatible: {
         providerId: openAiProviderId,
         apiKey: openAiApiKey.trim(),
         baseUrl: openAiBaseUrl.trim(),
         model: openAiModel.trim(),
-      },
-      baiService: {
-        serviceUrl: DEFAULT_BAI_SERVICE_URL,
-        inviteCode: baiInviteCode.trim(),
-        accessToken: '',
-        model: DEFAULT_BAI_SERVICE_MODEL,
       },
       updatedAt: Date.now(),
     };
@@ -189,9 +160,6 @@ function Options(): JSX.Element {
           ? t('模型设置已保存。', 'Model settings saved.')
           : localizeUserMessage(response.error, locale),
       );
-      if (response.ok && settings.activeTextProvider === 'bai-service') {
-        void loadBaiServiceQuota(settings);
-      }
     } catch (error) {
       setStatus(localizeUnknownError(error, locale));
     } finally {
@@ -224,34 +192,12 @@ function Options(): JSX.Element {
             `Connection succeeded: ${response.payload.message} (${response.payload.latencyMs}ms)`,
           ),
         );
-        if (settings.activeTextProvider === 'bai-service') {
-          void loadBaiServiceQuota(settings);
-        }
       }
     } catch (error) {
       setStatus(localizeUnknownError(error, locale));
     } finally {
       setIsBusy(false);
     }
-  }
-
-  async function loadBaiServiceQuota(settings?: TextProviderSettings): Promise<void> {
-    setBaiQuotaStatus(t('正在读取 bAI 免费服务额度...', 'Reading bAI free service quota...'));
-    const response = await sendMessage({
-      type: 'GET_BAI_SERVICE_QUOTA',
-      ...(settings ? { payload: settings } : {}),
-    });
-    if (response.ok && response.type === 'BAI_SERVICE_QUOTA') {
-      setBaiQuota(response.payload);
-      setBaiQuotaStatus(t('已读取 bAI 免费服务额度。', 'bAI free service quota loaded.'));
-      return;
-    }
-    setBaiQuota(null);
-    setBaiQuotaStatus(
-      response.ok
-        ? t('暂未读取到 bAI 免费服务额度。', 'No bAI free service quota loaded yet.')
-        : localizeUserMessage(response.error, locale),
-    );
   }
 
   async function saveAppearance(): Promise<void> {
@@ -323,8 +269,7 @@ function Options(): JSX.Element {
     }
   }
 
-  const isUsingBaiFree = textModelAccessMode === 'bai-free';
-  const isMiniMaxProvider = !isUsingBaiFree && activeTextProvider === 'minimax';
+  const isMiniMaxProvider = activeTextProvider === 'minimax';
   const activeProviderPreset = getLanguageModelProviderPreset(activeTextProvider);
   const openAiProviderPreset = getLanguageModelProviderPreset(openAiProviderId);
   const ownKeyProviderOptions = LANGUAGE_MODEL_PROVIDER_PRESETS.filter(
@@ -374,131 +319,35 @@ function Options(): JSX.Element {
             >
               <h2 className="text-lg font-semibold">{t('模型服务', 'Model Service')}</h2>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="flex cursor-pointer gap-3 rounded-md border border-border p-3">
-                  <input
-                    className="mt-1"
-                    type="radio"
-                    name="textModelAccessMode"
-                    checked={textModelAccessMode === 'bai-free'}
-                    onChange={() => {
-                      setTextModelAccessMode('bai-free');
-                      setWebSearchEnabled(false);
-                    }}
-                  />
-                  <span>
-                    <span className="block text-sm font-medium">
-                      {t('bAI 免费服务', 'bAI Free Service')}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {t(
-                        '只填写邀请码，使用 bAI 提供的标准免费模型和后台额度。',
-                        'Enter only an invite code and use the standard free model provided by bAI.',
-                      )}
-                    </span>
-                  </span>
-                </label>
-
-                <label className="flex cursor-pointer gap-3 rounded-md border border-border p-3">
-                  <input
-                    className="mt-1"
-                    type="radio"
-                    name="textModelAccessMode"
-                    checked={textModelAccessMode === 'own-key'}
-                    onChange={() => setTextModelAccessMode('own-key')}
-                  />
-                  <span>
-                    <span className="block text-sm font-medium">
-                      {t('使用自己的大模型', 'Use Your Own Model')}
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      {t(
-                        '填写自己的 Provider、模型和 API Key，请求不经过 bAI 免费服务。',
-                        'Enter your own provider, model, and API key. Requests bypass the bAI free service.',
-                      )}
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {!isUsingBaiFree ? (
-                <label className="block space-y-2">
-                  <span className="text-sm font-medium">Provider</span>
-                  <select
-                    className="w-full rounded-md border border-input bg-background px-3 py-2"
-                    value={activeTextProvider}
-                    onChange={(event) =>
-                      changeProvider(event.target.value as LanguageModelProviderId)
-                    }
-                  >
-                    {ownKeyProviderOptions.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {formatProviderName(provider.id, t)}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="block text-xs text-muted-foreground">
-                    {t(
-                      '字幕导航、提问、视频分析和学习笔记使用这个自带 Key 的文本模型。',
-                      'Subtitle navigation, questions, pre-watch analysis, and study notes use this self-managed text model.',
-                    )}
-                  </span>
-                </label>
-              ) : null}
-
-              {isUsingBaiFree ? (
-                <>
-                  <div className="rounded-md border border-border bg-muted/40 p-3 text-sm leading-6 text-muted-foreground">
-                    {t(
-                      'bAI 免费服务通过邀请码换取临时 token；真实模型 API Key 只保存在服务端。联网实验室功能不对免费服务开放。',
-                      'The bAI free service exchanges an invite code for a temporary token. The real model API key stays on the server. Labs web search is not available for the free service.',
-                    )}
-                  </div>
-
-                  <label className="block space-y-2">
-                    <span className="text-sm font-medium">{t('邀请码', 'Invite Code')}</span>
-                    <input
-                      className="w-full rounded-md border border-input bg-background px-3 py-2"
-                      type="password"
-                      value={baiInviteCode}
-                      placeholder={
-                        hasSavedBaiInviteCode
-                          ? t(
-                              '留空表示保留已保存的邀请码',
-                              'Leave blank to keep the saved invite code',
-                            )
-                          : t('输入 bAI 免费服务邀请码', 'Enter the bAI free service invite code')
-                      }
-                      onChange={(event) => setBaiInviteCode(event.target.value)}
-                    />
-                  </label>
-
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <QuotaCard
-                      title={t('今日额度', "Today's quota")}
-                      quota={baiQuota?.quota.daily}
-                      t={t}
-                    />
-                    <QuotaCard
-                      title={t('本周额度', "This week's quota")}
-                      quota={baiQuota?.quota.weekly}
-                      t={t}
-                    />
-                  </div>
-                  <p className="rounded-md bg-muted p-3 text-sm text-muted-foreground">
-                    {baiQuota
-                      ? t(
-                          `当前账号：${baiQuota.user.displayName}。${baiQuotaStatus}`,
-                          `Current account: ${baiQuota.user.displayName}. ${baiQuotaStatus}`,
-                        )
-                      : baiQuotaStatus ||
-                        t(
-                          '保存或测试连接后显示可用额度。',
-                          'Save or test the connection to show quota.',
-                        )}
-                  </p>
-                </>
-              ) : activeTextProvider === 'minimax' ? (
+              <p className="text-sm text-muted-foreground">
+                {t(
+                  '使用自己的大模型。请选择服务商和模型，填写 API Key 后测试连接并保存。',
+                  'Choose a provider and model, enter your API key, test the connection and save.',
+                )}
+              </p>
+              <label className="block space-y-2">
+                <span className="text-sm font-medium">Provider</span>
+                <select
+                  className="w-full rounded-md border border-input bg-background px-3 py-2"
+                  value={activeTextProvider}
+                  onChange={(event) =>
+                    changeProvider(event.target.value as LanguageModelProviderId)
+                  }
+                >
+                  {ownKeyProviderOptions.map((provider) => (
+                    <option key={provider.id} value={provider.id}>
+                      {formatProviderName(provider.id, t)}
+                    </option>
+                  ))}
+                </select>
+                <span className="block text-xs text-muted-foreground">
+                  {t(
+                    '字幕导航、提问、视频分析和学习笔记使用这个自带 Key 的文本模型。',
+                    'Subtitle navigation, questions, pre-watch analysis, and study notes use this self-managed text model.',
+                  )}
+                </span>
+              </label>
+              {activeTextProvider === 'minimax' ? (
                 <>
                   <label className="block space-y-2">
                     <span className="text-sm font-medium">API Key</span>
@@ -653,15 +502,10 @@ function Options(): JSX.Element {
                           '当前 MiniMax M2.7 系列服务端会始终保留 thinking，前端无法关闭。',
                           'The current MiniMax M2.7 series keeps thinking on the server side and cannot be disabled from the frontend.',
                         )
-                    : isUsingBaiFree
-                      ? t(
-                          'bAI 免费服务由服务端固定关闭 thinking，前端不可修改。',
-                          'The bAI free service keeps thinking disabled on the server and cannot be changed here.',
-                        )
-                      : t(
-                          'OpenAI-compatible Provider 第一版不发送通用 thinking 参数，请通过模型名选择对应能力。',
-                          'The first OpenAI-compatible provider version does not send a generic thinking parameter. Choose model capabilities through the model name.',
-                        )}
+                    : t(
+                        'OpenAI-compatible Provider 第一版不发送通用 thinking 参数，请通过模型名选择对应能力。',
+                        'The first OpenAI-compatible provider version does not send a generic thinking parameter. Choose model capabilities through the model name.',
+                      )}
                 </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="flex cursor-pointer gap-3 rounded-md border border-border p-3 has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60">
@@ -712,15 +556,10 @@ function Options(): JSX.Element {
                 <legend className="text-sm font-medium">{t('实验室功能', 'Labs')}</legend>
                 {!isMiniMaxProvider ? (
                   <p className="rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground">
-                    {isUsingBaiFree
-                      ? t(
-                          'bAI 免费服务不开放联网实验室功能。',
-                          'Labs web search is not available for the bAI free service.',
-                        )
-                      : t(
-                          '追问联网搜索当前仅支持自己的 MiniMax Key。切回 MiniMax 后可继续使用。',
-                          'Follow-up web search currently only supports your own MiniMax key. Switch back to MiniMax to use it.',
-                        )}
+                    {t(
+                      '追问联网搜索当前仅支持自己的 MiniMax Key。切回 MiniMax 后可继续使用。',
+                      'Follow-up web search currently only supports your own MiniMax key. Switch back to MiniMax to use it.',
+                    )}
                   </p>
                 ) : null}
                 <label className="flex cursor-pointer gap-3 rounded-md border border-border p-3">
@@ -843,20 +682,6 @@ function createLoadedSettingsStatus(
   settings: PublicTextProviderSettings,
   t: TranslateText,
 ): string {
-  if (settings.textModelAccessMode === 'bai-free') {
-    const hasCredential =
-      settings.baiService?.hasInviteCode === true || settings.baiService?.hasAccessToken === true;
-    return hasCredential
-      ? t(
-          '已读取设置。bAI 免费服务邀请码已配置。',
-          'Settings loaded. The bAI free service invite code is configured.',
-        )
-      : t(
-          '尚未配置 bAI 免费服务邀请码。',
-          'The bAI free service invite code is not configured yet.',
-        );
-  }
-
   const providerId = settings.activeTextProvider ?? 'minimax';
   if (providerId === 'minimax') {
     return settings.hasApiKey
@@ -874,46 +699,6 @@ function createLoadedSettingsStatus(
         `Settings loaded. ${providerName} key is configured.`,
       )
     : t(`尚未配置 ${providerName} Key。`, `${providerName} key is not configured yet.`);
-}
-
-function QuotaCard(input: {
-  readonly title: string;
-  readonly quota: BaiServiceQuotaSnapshot['quota']['daily'] | undefined;
-  readonly t: TranslateText;
-}): JSX.Element {
-  const { title, quota, t } = input;
-  return (
-    <div className="rounded-md border border-border p-3">
-      <p className="text-xs text-muted-foreground">{title}</p>
-      <p className="mt-1 text-lg font-semibold">
-        {quota ? `${quota.used} / ${formatQuotaLimit(quota.limit, t)}` : t('未读取', 'Not loaded')}
-      </p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {quota
-          ? t(
-              `剩余 ${formatQuotaRemaining(quota.remaining, t)}，${formatResetAt(quota.resetAt)}`,
-              `${formatQuotaRemaining(quota.remaining, t)} left, ${formatResetAt(quota.resetAt)}`,
-            )
-          : t('保存或测试连接后刷新。', 'Refresh after saving or testing the connection.')}
-      </p>
-    </div>
-  );
-}
-
-function formatQuotaLimit(limit: number | null, t: TranslateText): string {
-  return limit === null ? t('不限', 'Unlimited') : String(limit);
-}
-
-function formatQuotaRemaining(remaining: number | null, t: TranslateText): string {
-  return remaining === null ? t('不限', 'Unlimited') : String(remaining);
-}
-
-function formatResetAt(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return value;
-  }
-  return date.toLocaleString();
 }
 
 function formatVaultPermission(permission: VaultPermissionState, t: TranslateText): string {
@@ -976,8 +761,6 @@ function formatProviderName(providerId: LanguageModelProviderId, t: TranslateTex
       return t('腾讯混元', 'Tencent Hunyuan');
     case 'custom-openai-compatible':
       return t('自定义 OpenAI-compatible', 'Custom OpenAI-compatible');
-    case 'bai-service':
-      return t('bAI 免费服务', 'bAI Free Service');
     default:
       return getLanguageModelProviderPreset(providerId).name;
   }
@@ -989,11 +772,6 @@ function formatProviderNote(providerId: LanguageModelProviderId, t: TranslateTex
       return t(
         '使用 bAI 已验证的 MiniMax 原生接口；联网搜索仅此 Provider 支持。',
         'Uses the bAI-verified native MiniMax API. Web search is supported only on this provider.',
-      );
-    case 'bai-service':
-      return t(
-        '使用 bAI 提供的免费后端服务；插件只保存邀请码和临时 token，不保存真实模型 API Key。',
-        'Uses the free backend service provided by bAI. The extension stores only the invite code and temporary token, not the real model API key.',
       );
     case 'openai':
       return t(

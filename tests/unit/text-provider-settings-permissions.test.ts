@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  readTextProviderSettings,
   assertLanguageModelHostPermission,
   createHostPermissionPattern,
   getLanguageModelHostPermissionPattern,
   requestLanguageModelHostPermission,
 } from '@extension/settings/text-provider-settings';
 import {
+  SETTINGS_KEYS,
   DEFAULT_BAI_SERVICE_URL,
   createDefaultTextProviderSettings,
   type TextProviderSettings,
@@ -28,10 +30,12 @@ function makeOpenAiCompatibleSettings(
   };
 }
 
-function stubChromePermissions(input: {
-  readonly containsResult?: boolean;
-  readonly requestResult?: boolean;
-} = {}): {
+function stubChromePermissions(
+  input: {
+    readonly containsResult?: boolean;
+    readonly requestResult?: boolean;
+  } = {},
+): {
   readonly containsMock: ReturnType<typeof vi.fn>;
   readonly requestMock: ReturnType<typeof vi.fn>;
 } {
@@ -67,12 +71,8 @@ describe('language model host permissions', () => {
     expect(createHostPermissionPattern('https://api.deepseek.com/v1/')).toBe(
       'https://api.deepseek.com/*',
     );
-    expect(createHostPermissionPattern('http://localhost:3000/v1')).toBe(
-      'http://localhost/*',
-    );
-    expect(createHostPermissionPattern('http://127.0.0.1:3000/v1')).toBe(
-      'http://127.0.0.1/*',
-    );
+    expect(createHostPermissionPattern('http://localhost:3000/v1')).toBe('http://localhost/*');
+    expect(createHostPermissionPattern('http://127.0.0.1:3000/v1')).toBe('http://127.0.0.1/*');
   });
 
   it('declares a broad optional HTTPS host permission for custom providers', () => {
@@ -161,9 +161,9 @@ describe('language model host permissions', () => {
   it('checks existing permission without requesting it in background-safe paths', async () => {
     const { containsMock, requestMock } = stubChromePermissions({ containsResult: false });
 
-    await expect(
-      assertLanguageModelHostPermission(makeOpenAiCompatibleSettings()),
-    ).rejects.toThrow('尚未授权访问模型服务域名');
+    await expect(assertLanguageModelHostPermission(makeOpenAiCompatibleSettings())).rejects.toThrow(
+      '尚未授权访问模型服务域名',
+    );
 
     expect(containsMock).toHaveBeenCalledWith(
       { origins: ['https://dashscope.aliyuncs.com/*'] },
@@ -183,4 +183,29 @@ describe('language model host permissions', () => {
       expect.any(Function),
     );
   });
+});
+
+it('旧邀请码配置不会自动使用个人密钥，原自备密钥配置保持可用', async () => {
+  const stored = { ...createDefaultTextProviderSettings(), apiKey: 'test-key' };
+  const get = vi
+    .fn()
+    .mockResolvedValueOnce({
+      [SETTINGS_KEYS.textProvider]: {
+        ...stored,
+        activeTextProvider: 'bai-service',
+        textModelAccessMode: 'bai-free',
+      },
+    })
+    .mockResolvedValueOnce({ [SETTINGS_KEYS.textProvider]: stored });
+  vi.stubGlobal('chrome', { storage: { local: { get } } });
+  try {
+    expect(await readTextProviderSettings()).toMatchObject({
+      activeTextProvider: 'minimax',
+      textModelAccessMode: 'own-key',
+      apiKey: '',
+    });
+    expect((await readTextProviderSettings()).apiKey).toBe('test-key');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -202,19 +202,12 @@ function rewriteTimestampsToInternalLinks(markdown: string): string {
     const ref = refs[i]!;
     const start = ref.index;
     const end = ref.index + ref.raw.length;
-    const label = ref.raw.slice(1, -1); // 去 [ 和 ]
     const seekStart = Math.max(0, ref.start - SEEK_PREROLL_SECONDS);
-    const replacement = `${ref.raw}(${BAI_SEEK_PROTOCOL}${seekStart})`;
-    // 把裸 bracket 改写成 markdown link，label 仍是原文本
-    const replaced = result.slice(0, start) + replacement + result.slice(end);
-    // 防御：万一 regex 把 label 偷吃了，确认我们用的是 raw 整体
-    if (!replaced.includes(replacement)) {
-      // 理论上不会发生；保险用 raw 重新替换
-      result = result.replace(ref.raw, replacement);
-    } else {
-      result = replaced;
-    }
-    void label;
+    const previous = refs[i - 1];
+    // 去掉方括号后，相邻引用会连成一串数字；只在原文没有间隔时补分隔符。
+    const separator = previous && previous.index + previous.raw.length === start ? ' · ' : '';
+    const replacement = `${separator}${ref.raw}(${BAI_SEEK_PROTOCOL}${seekStart})`;
+    result = result.slice(0, start) + replacement + result.slice(end);
   }
   return result;
 }

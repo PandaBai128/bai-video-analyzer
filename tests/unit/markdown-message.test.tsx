@@ -113,6 +113,26 @@ describe('MarkdownMessage (Round 14 必修 1)', () => {
 });
 
 describe('MarkdownMessage (Round 16 必修 3 可点击时间点)', () => {
+  it.each([
+    ['[1:16-2:46][18:57-19:57]', '1:16-2:46 · 18:57-19:57', [75, 1136]],
+    ['[16:26][25:02]', '16:26 · 25:02', [985, 1501]],
+  ] as const)('相邻时间引用分隔显示且分别跳转：%s', (content, expectedText, expectedSeconds) => {
+    const onSeekTimestamp = vi.fn();
+    const { container, rerender } = render(
+      <MarkdownMessage content={content} onSeekTimestamp={onSeekTimestamp} isStreaming />,
+    );
+    expect(container.textContent).toContain(expectedText);
+    const buttons = container.querySelectorAll('button[data-bai-seek-seconds]');
+    expect(buttons).toHaveLength(2);
+    buttons.forEach((button, index) => {
+      fireEvent.click(button);
+      expect(onSeekTimestamp).toHaveBeenNthCalledWith(index + 1, expectedSeconds[index]);
+    });
+    // 不可点击的预览同样可读，不依赖按钮的 CSS 间距。
+    rerender(<MarkdownMessage content={content} />);
+    expect(container.textContent).toBe(expectedText);
+  });
+
   it('渲染 [03:20] 为可点击 button，点击时向前预留 1 秒', () => {
     const onSeekTimestamp = vi.fn();
     const { container } = render(

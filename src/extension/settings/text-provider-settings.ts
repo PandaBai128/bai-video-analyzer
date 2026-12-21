@@ -1,5 +1,6 @@
 import {
   SETTINGS_KEYS,
+  createDefaultBaiServiceSettings,
   getActiveTextProviderId,
   getEffectiveBaiServiceSettings,
   getEffectiveOpenAiCompatibleSettings,
@@ -13,7 +14,19 @@ export async function readTextProviderSettings(): Promise<TextProviderSettings> 
   const result = await chrome.storage.local.get(SETTINGS_KEYS.textProvider);
   const stored = result[SETTINGS_KEYS.textProvider] as Partial<TextProviderSettings> | undefined;
 
-  return migrateTextProviderSettings(stored);
+  const settings = migrateTextProviderSettings(stored);
+  if (settings.activeTextProvider !== 'bai-service' && settings.textModelAccessMode !== 'bai-free') {
+    return settings;
+  }
+  // 旧邀请码用户必须自行配置，避免升级时直接使用曾保存的付费密钥。
+  return {
+    ...settings,
+    activeTextProvider: 'minimax',
+    textModelAccessMode: 'own-key',
+    apiKey: '',
+    baiService: createDefaultBaiServiceSettings(),
+    webSearchEnabled: false,
+  };
 }
 
 export async function readPublicTextProviderSettings(): Promise<PublicTextProviderSettings> {

@@ -1,6 +1,6 @@
 {
   "name": "bai-browser-assistant",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "description": "bAI 视频分析助手 - 支持哔哩哔哩和 YouTube 的视频分析、导航与问答。",
   "license": "MIT",

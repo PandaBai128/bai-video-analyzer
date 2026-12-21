@@ -129,7 +129,7 @@
 
 1. 从 [GitHub Releases](https://github.com/PandaBai128/bai-video-analyzer/releases/latest) 的 Assets 下载插件 ZIP 并解压。
 2. 在 Chrome 打开 `chrome://extensions/`，开启“开发者模式”，点击“加载已解压的扩展程序”，选择 `dist` 文件夹。
-3. 在插件设置的“模型服务”中选择“使用自己的大模型”，选择服务商和模型，填写自己的 API Key，测试连接并保存。
+3. 打开插件设置中的“模型服务”，选择服务商和模型，填写自己的 API Key，测试连接并保存。
 
 **升级已有安装：** 用新版文件覆盖原安装目录，再在 Chrome 扩展管理页点击“重新加载”。
 
