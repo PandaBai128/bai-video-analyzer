@@ -34,7 +34,7 @@ body:
     id: model
     attributes:
       label: 使用的模型
-      placeholder: 例如 bAI 免费服务 / MiniMax / 其他兼容接口
+      placeholder: 请填写服务商和模型名称，请勿提供 API Key
   - type: textarea
     id: extra
     attributes:
